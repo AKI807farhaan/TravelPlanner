@@ -4,10 +4,15 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import TripForm from "./TripForm.jsx";
 
-function renderForm(onSubmit) {
-  render(
+function renderForm(onSubmit, draftKey) {
+  return render(
     <MemoryRouter>
-      <TripForm submitLabel="Create trip" onSubmit={onSubmit} cancelTo="/" />
+      <TripForm
+        submitLabel="Create trip"
+        onSubmit={onSubmit}
+        cancelTo="/"
+        draftKey={draftKey}
+      />
     </MemoryRouter>
   );
 }
@@ -38,13 +43,55 @@ describe("TripForm", () => {
     });
   });
 
-  it("shows the error returned by the server", async () => {
+  it("restores an unfinished trip draft after the form is reloaded", async () => {
+    const draftKey = "travelplanner:test-trip-draft";
+    sessionStorage.removeItem(draftKey);
+    const onSubmit = vi.fn().mockResolvedValue();
+    const { unmount } = renderForm(onSubmit, draftKey);
+
+    await fillForm();
+    await userEvent.type(screen.getByLabelText("Description"), "Holiday with friends");
+    unmount();
+
+    renderForm(onSubmit, draftKey);
+
+    expect(screen.getByLabelText("Trip name")).toHaveValue("Goa Trip");
+    expect(screen.getByLabelText("Destination")).toHaveValue("Goa");
+    expect(screen.getByLabelText("Start date")).toHaveValue("2026-11-10");
+    expect(screen.getByLabelText("End date")).toHaveValue("2026-11-14");
+    expect(screen.getByLabelText(/Budget/)).toHaveValue(20000);
+    expect(screen.getByLabelText("Description")).toHaveValue("Holiday with friends");
+
+    sessionStorage.removeItem(draftKey);
+  });
+
+  it("clears the saved draft after a successful submission", async () => {
+    const draftKey = "travelplanner:test-successful-trip-draft";
+    sessionStorage.removeItem(draftKey);
+    const onSubmit = vi.fn().mockResolvedValue();
+    renderForm(onSubmit, draftKey);
+
+    await fillForm();
+    expect(sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Create trip" }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+
+  it("shows the error returned by the server and keeps the draft", async () => {
+    const draftKey = "travelplanner:test-failed-trip-draft";
+    sessionStorage.removeItem(draftKey);
     const onSubmit = vi.fn().mockRejectedValue(new Error("End date cannot be before start date"));
-    renderForm(onSubmit);
+    renderForm(onSubmit, draftKey);
 
     await fillForm();
     await userEvent.click(screen.getByRole("button", { name: "Create trip" }));
 
     expect(await screen.findByText("End date cannot be before start date")).toBeInTheDocument();
+    expect(sessionStorage.getItem(draftKey)).not.toBeNull();
+
+    sessionStorage.removeItem(draftKey);
   });
 });
