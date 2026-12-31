@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 const emptyTrip = {
@@ -12,21 +12,73 @@ const emptyTrip = {
 
 const inputClass = "mt-1 w-full rounded border border-gray-300 bg-white px-3 py-2";
 
-export default function TripForm({ initialTrip = emptyTrip, submitLabel, onSubmit, cancelTo }) {
-  const [trip, setTrip] = useState(initialTrip);
+function readDraft(initialTrip, draftKey) {
+  if (!draftKey || typeof window === "undefined") return initialTrip;
+
+  try {
+    const savedDraft = window.sessionStorage.getItem(draftKey);
+    if (!savedDraft) return initialTrip;
+
+    const parsedDraft = JSON.parse(savedDraft);
+    if (!parsedDraft || typeof parsedDraft !== "object" || Array.isArray(parsedDraft)) {
+      return initialTrip;
+    }
+
+    return Object.keys(emptyTrip).reduce((draft, field) => {
+      if (Object.prototype.hasOwnProperty.call(parsedDraft, field)) {
+        draft[field] = parsedDraft[field];
+      }
+      return draft;
+    }, { ...initialTrip });
+  } catch {
+    return initialTrip;
+  }
+}
+
+export default function TripForm({
+  initialTrip = emptyTrip,
+  submitLabel,
+  onSubmit,
+  cancelTo,
+  draftKey,
+}) {
+  const [trip, setTrip] = useState(() => readDraft(initialTrip, draftKey));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    if (!draftKey || typeof window === "undefined") return;
+
+    try {
+      window.sessionStorage.setItem(draftKey, JSON.stringify(trip));
+    } catch {
+      // Storage can be unavailable in private browsing or restricted environments.
+    }
+  }, [draftKey, trip]);
+
+  function clearDraft() {
+    if (!draftKey || typeof window === "undefined") return;
+
+    try {
+      window.sessionStorage.removeItem(draftKey);
+    } catch {
+      // Ignore storage errors; clearing a draft must not block form navigation.
+    }
+  }
+
   function handleChange(event) {
-    setTrip({ ...trip, [event.target.name]: event.target.value });
+    const { name, value } = event.target;
+    setTrip((currentTrip) => ({ ...currentTrip, [name]: value }));
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError("");
     setSaving(true);
+
     try {
       await onSubmit({ ...trip, budget: trip.budget === "" ? 0 : Number(trip.budget) });
+      clearDraft();
     } catch (err) {
       setError(err.message);
       setSaving(false);
@@ -110,7 +162,7 @@ export default function TripForm({ initialTrip = emptyTrip, submitLabel, onSubmi
         >
           {submitLabel}
         </button>
-        <Link to={cancelTo} className="rounded border border-gray-300 px-4 py-2 text-sm">
+        <Link to={cancelTo} onClick={clearDraft} className="rounded border border-gray-300 px-4 py-2 text-sm">
           Cancel
         </Link>
       </div>
